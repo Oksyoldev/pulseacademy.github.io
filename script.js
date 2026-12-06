@@ -104,24 +104,65 @@ themeToggle.addEventListener('change', () => {
     const modal = document.getElementById('courseModal');
     const learnMoreBtn = document.getElementById('learnMoreBtn');
     const closeBtn = document.querySelector('.close-btn');
+    let scrollPosition = 0;
 
-    learnMoreBtn.addEventListener('click', () => {
+    function lockScroll() {
+        scrollPosition = window.pageYOffset || document.documentElement.scrollTop;
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollPosition}px`;
+        document.body.style.left = '0';
+        document.body.style.right = '0';
+        document.body.style.width = '100%';
+        document.body.style.touchAction = 'none';
+        // Блокируем touchmove на фоне
+        document.addEventListener('touchmove', preventTouch, { passive: false });
+    }
+
+    function unlockScroll() {
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.left = '';
+        document.body.style.right = '';
+        document.body.style.width = '';
+        document.body.style.touchAction = '';
+        document.removeEventListener('touchmove', preventTouch);
+        window.scrollTo(0, scrollPosition);
+    }
+
+    function preventTouch(e) {
+        // Разрешаем скролл внутри модалки
+        if (e.target.closest('.modal-content')) return;
+        e.preventDefault();
+    }
+
+    function openModal() {
         modal.style.display = 'flex';
-    });
+        lockScroll();
+    }
 
-    closeBtn.addEventListener('click', () => {
+    function closeModal() {
         modal.style.display = 'none';
-    });
+        unlockScroll();
+    }
+
+    learnMoreBtn.addEventListener('click', openModal);
+    closeBtn.addEventListener('click', closeModal);
 
     window.addEventListener('click', (event) => {
         if (event.target === modal) {
-            modal.style.display = 'none';
+            closeModal();
         }
     });
 
     init();
     animate();
 
+
+    
 
 });
 
@@ -491,73 +532,254 @@ async function loadCourseRating() {
     }
 }
 
-// ========== ЗАГРУЗКА РЕАЛЬНЫХ ОТЗЫВОВ ==========
+// ========== ЗАГРУЗКА РЕАЛЬНЫХ ОТЗЫВОВ (СЛАЙДЕР) ==========
+let allReviews = [];
+let sliderIndex = 0;
+let sliderPerView = 3;
+let sliderTotalPages = 1;
+
 async function loadRealReviews() {
     const container = document.getElementById('reviews-container');
     if (!container) return;
-    
+
+    const isLocal = window.location.hostname === 'localhost'
+                 || window.location.hostname === '127.0.0.1'
+                 || window.location.protocol === 'file:';
+
+    const reviewsUrl = isLocal
+        ? 'data/reviews.json'
+        : 'https://raw.githubusercontent.com/Oksyoldev/pulse-ratings/main/reviews.json';
+
     try {
-        // Загружаем отзывы из публичного репозитория
-        const response = await fetch('https://raw.githubusercontent.com/Oksyoldev/pulse-ratings/main/reviews.json');
-        
+        const response = await fetch(reviewsUrl);
+
         if (!response.ok) {
             container.innerHTML = '<div class="loading-reviews">📭 Пока нет отзывов. Будь первым!</div>';
             return;
         }
-        
+
         const data = await response.json();
-        
-        if (!data.reviews || data.reviews.length === 0) {
+
+        // Поддерживаем форматы: массив, { reviews: [] }, { free: {...}, pro: {...} }
+        let reviews = [];
+        if (Array.isArray(data)) {
+            reviews = data;
+        } else if (Array.isArray(data.reviews)) {
+            reviews = data.reviews;
+        } else if (data.free || data.pro) {
+            const freeList = (data.free && Array.isArray(data.free.reviews)) ? data.free.reviews : [];
+            const proList  = (data.pro  && Array.isArray(data.pro.reviews))  ? data.pro.reviews  : [];
+            reviews = [...freeList, ...proList];
+        }
+
+        if (!reviews.length) {
             container.innerHTML = '<div class="loading-reviews">📭 Пока нет отзывов. Оставь свой в Telegram боте!</div>';
             return;
         }
-        
+
+        // Нормализуем + сортируем по дате (свежие сверху)
+        allReviews = reviews
+            .map(r => ({
+                name: r.name || r.username || 'Гость',
+                review: r.review || '',
+                rating: r.rating || 0,
+                photo_url: r.photo_url || null,
+                date: r.date || null
+            }))
+            .filter(r => r.review && r.review.trim().length > 0)
+            .sort((a, b) => {
+                const da = a.date ? new Date(a.date).getTime() : 0;
+                const db = b.date ? new Date(b.date).getTime() : 0;
+                return db - da;
+            });
+
+        if (!allReviews.length) {
+            container.innerHTML = '<div class="loading-reviews">📭 Пока нет отзывов. Оставь свой в Telegram боте!</div>';
+            return;
+        }
+
         container.innerHTML = '';
-        
-        data.reviews.forEach(review => {
-            const reviewCard = document.createElement('div');
-            reviewCard.className = 'review-card';
-            
-            // Форматируем дату
-            let dateStr = 'недавно';
-            if (review.date) {
-                const date = new Date(review.date);
-                dateStr = date.toLocaleDateString('ru-RU');
-            }
-            
-            // Звёзды (если есть оценка)
-            let starsHtml = '';
-            if (review.rating && review.rating > 0) {
-                starsHtml = '<div class="review-rating">' + '⭐'.repeat(review.rating) + '</div>';
-            }
-            
-            // Аватар (фото или инициалы)
-            let avatarHtml = '';
-            if (review.photo_url) {
-                avatarHtml = `<img src="${review.photo_url}" class="review-photo" alt="${review.username}" onerror="this.style.display='none'; this.parentElement.innerHTML='<div class=\'review-initials\'>${getInitials(review.username)}</div>'">`;
-            } else {
-                avatarHtml = `<div class="review-initials">${getInitials(review.username)}</div>`;
-            }
-            
-            reviewCard.innerHTML = `
-                <div class="review-avatar">${avatarHtml}</div>
-                <div class="review-content">
-                    <div class="review-name">${escapeHtml(review.username)}</div>
-                    ${starsHtml}
-                    <div class="review-text">"${escapeHtml(review.review)}"</div>
-                    <div class="review-date">📅 ${dateStr}</div>
-                </div>
-            `;
-            
-            container.appendChild(reviewCard);
-        });
-        
-        console.log(`✅ Загружено ${data.reviews.length} отзывов`);
-        
-    } catch(e) {
+        buildReviewCards();
+        initSlider();
+
+        console.log(`✅ Загружено ${allReviews.length} отзывов`);
+
+    } catch (e) {
         console.log('⚠️ Ошибка загрузки отзывов:', e);
         container.innerHTML = '<div class="loading-reviews">⚠️ Не удалось загрузить отзывы. Попробуйте позже.</div>';
     }
+}
+
+function buildReviewCards() {
+    const container = document.getElementById('reviews-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    allReviews.forEach(review => {
+        const card = document.createElement('div');
+        card.className = 'review-card';
+
+        let dateStr = 'недавно';
+        if (review.date) {
+            const d = new Date(review.date);
+            if (!isNaN(d)) dateStr = d.toLocaleDateString('ru-RU');
+        }
+
+        let starsHtml = '';
+        if (review.rating > 0) {
+            starsHtml = '<div class="review-rating" aria-label="Оценка ' + review.rating + ' из 5">'
+                      + '★'.repeat(review.rating) + '</div>';
+        }
+
+        let avatarHtml = '';
+        if (review.photo_url) {
+            avatarHtml = `<img src="${review.photo_url}" class="review-photo" alt="${escapeHtml(review.name)}"
+                onerror="this.style.display='none'; this.parentElement.innerHTML='<div class=\\'review-initials\\'>${getInitials(review.name)}</div>'">`;
+        } else {
+            avatarHtml = `<div class="review-initials">${getInitials(review.name)}</div>`;
+        }
+
+        card.innerHTML = `
+            <div class="review-avatar">${avatarHtml}</div>
+            <div class="review-content">
+                <div class="review-name">${escapeHtml(review.name)}</div>
+                ${starsHtml}
+                <div class="review-text">"${escapeHtml(review.review)}"</div>
+                <div class="review-date" data-date="${dateStr}"></div>
+            </div>
+        `;
+        container.appendChild(card);
+    });
+}
+
+function initSlider() {
+    const track = document.getElementById('reviews-container');
+    const viewport = document.getElementById('reviewsViewport');
+    const prevBtn = document.getElementById('reviewsPrev');
+    const nextBtn = document.getElementById('reviewsNext');
+    const dotsWrap = document.getElementById('reviewsDots');
+    if (!track || !viewport) return;
+
+    function calcPerView() {
+        const w = window.innerWidth;
+        if (w <= 640) return 1;
+        if (w <= 1024) return 2;
+        return 3;
+    }
+
+    function layout() {
+        sliderPerView = calcPerView();
+        const cards = track.querySelectorAll('.review-card');
+        if (!cards.length) return;
+
+        const gap = 14;
+        const viewportWidth = viewport.clientWidth;
+        const cardWidth = (viewportWidth - gap * (sliderPerView - 1)) / sliderPerView;
+
+        cards.forEach(c => {
+            c.style.width = cardWidth + 'px';
+        });
+
+        sliderTotalPages = Math.max(1, Math.ceil(allReviews.length / sliderPerView));
+        if (sliderIndex > sliderTotalPages - 1) sliderIndex = sliderTotalPages - 1;
+
+        updateDots();
+        updatePosition();
+    }
+
+    function updatePosition() {
+        const cards = track.querySelectorAll('.review-card');
+        if (!cards.length) return;
+        const cardWidth = cards[0].offsetWidth;
+        const gap = 14;
+        const offset = -(sliderIndex * sliderPerView * (cardWidth + gap));
+        track.style.transform = `translateX(${offset}px)`;
+
+        if (prevBtn) prevBtn.disabled = sliderIndex === 0;
+        if (nextBtn) nextBtn.disabled = sliderIndex >= sliderTotalPages - 1;
+
+        if (dotsWrap) {
+            dotsWrap.querySelectorAll('.reviews-dot').forEach((d, i) => {
+                d.classList.toggle('active', i === sliderIndex);
+            });
+        }
+    }
+
+    function updateDots() {
+        if (!dotsWrap) return;
+        dotsWrap.innerHTML = '';
+        for (let i = 0; i < sliderTotalPages; i++) {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'reviews-dot' + (i === sliderIndex ? ' active' : '');
+            dot.setAttribute('aria-label', `Страница ${i + 1}`);
+            dot.addEventListener('click', () => {
+                sliderIndex = i;
+                updatePosition();
+            });
+            dotsWrap.appendChild(dot);
+        }
+    }
+
+    if (prevBtn) {
+        prevBtn.onclick = () => {
+            if (sliderIndex > 0) {
+                sliderIndex--;
+                updatePosition();
+            }
+        };
+    }
+    if (nextBtn) {
+        nextBtn.onclick = () => {
+            if (sliderIndex < sliderTotalPages - 1) {
+                sliderIndex++;
+                updatePosition();
+            }
+        };
+    }
+
+    // Свайп на мобилке
+    let touchStartX = 0;
+    let touchEndX = 0;
+    viewport.ontouchstart = (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+    };
+    viewport.ontouchend = (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        const diff = touchStartX - touchEndX;
+        if (Math.abs(diff) < 40) return;
+        if (diff > 0 && sliderIndex < sliderTotalPages - 1) {
+            sliderIndex++;
+            updatePosition();
+        } else if (diff < 0 && sliderIndex > 0) {
+            sliderIndex--;
+            updatePosition();
+        }
+    };
+
+    // Клавиатура
+    document.addEventListener('keydown', (e) => {
+        if (!track.closest('.reviews-content')) return;
+        if (e.key === 'ArrowRight' && sliderIndex < sliderTotalPages - 1) {
+            sliderIndex++;
+            updatePosition();
+        } else if (e.key === 'ArrowLeft' && sliderIndex > 0) {
+            sliderIndex--;
+            updatePosition();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        const newPerView = calcPerView();
+        if (newPerView !== sliderPerView) {
+            sliderIndex = 0;
+            layout();
+        } else {
+            layout();
+        }
+    });
+
+    layout();
 }
 
 function getInitials(username) {
@@ -648,6 +870,134 @@ function initRatingTabs() {
     });
 }
 
+// ========================================
+// ОТКРЫТИЕ МОДАЛКИ ПРОДВИНУТОГО КУРСА ИЗ БЛОКА ПРОЗРАЧНОСТИ
+// ========================================
+document.addEventListener('DOMContentLoaded', function() {
+    const courseModal = document.getElementById('courseModal');
+    const proModalTriggers = document.querySelectorAll('.open-pro-modal');
+
+    if (courseModal && proModalTriggers.length > 0) {
+        proModalTriggers.forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+
+                // Блокировка скролла фона
+                const scrollPos = window.pageYOffset || document.documentElement.scrollTop;
+                courseModal.dataset.scrollPos = scrollPos;
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+                document.body.style.position = 'fixed';
+                document.body.style.top = `-${scrollPos}px`;
+                document.body.style.left = '0';
+                document.body.style.right = '0';
+                document.body.style.width = '100%';
+                document.body.style.touchAction = 'none';
+
+                function preventTouch(e) {
+                    if (e.target.closest('.modal-content')) return;
+                    e.preventDefault();
+                }
+                courseModal._preventTouch = preventTouch;
+                document.addEventListener('touchmove', preventTouch, { passive: false });
+
+                courseModal.style.display = 'flex';
+
+                if (typeof ym !== 'undefined') {
+                    ym(108437518, 'reachGoal', 'click_pro_course');
+                }
+
+                if (typeof gtag !== 'undefined') {
+                    gtag('event', 'click_pro_course', {
+                        'event_category': 'button_click',
+                        'event_label': 'transparency_section_pro'
+                    });
+                }
+            });
+        });
+    }
+
+    // Закрытие с восстановлением
+    if (courseModal) {
+        function closeFromFaq() {
+            const scrollPos = parseInt(courseModal.dataset.scrollPos || '0', 10);
+            courseModal.style.display = 'none';
+            document.documentElement.style.overflow = '';
+            document.body.style.overflow = '';
+            document.body.style.position = '';
+            document.body.style.top = '';
+            document.body.style.left = '';
+            document.body.style.right = '';
+            document.body.style.width = '';
+            document.body.style.touchAction = '';
+            if (courseModal._preventTouch) {
+                document.removeEventListener('touchmove', courseModal._preventTouch);
+                courseModal._preventTouch = null;
+            }
+            window.scrollTo(0, scrollPos);
+        }
+
+        const closeBtn2 = courseModal.querySelector('.close-btn');
+        if (closeBtn2) {
+            closeBtn2.addEventListener('click', closeFromFaq);
+        }
+
+        courseModal.addEventListener('click', function(e) {
+            if (e.target === courseModal) {
+                closeFromFaq();
+            }
+        });
+    }
+});
+
+// ========================================
+// iOS Safari: плавный скролл по якорям (fix перезагрузки)
+// ========================================
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('a[href^="#"]').forEach(link => {
+        link.addEventListener('click', function(e) {
+            const href = this.getAttribute('href');
+            if (href === '#' || href === '#top') return;
+
+            const target = document.querySelector(href);
+            if (!target) return;
+
+            e.preventDefault();
+
+            const offsetTop = target.getBoundingClientRect().top + window.pageYOffset - 80;
+            window.scrollTo({
+                top: offsetTop,
+                behavior: 'smooth'
+            });
+
+            // Обновляем URL без перезагрузки (для истории)
+            if (history.pushState) {
+                history.pushState(null, '', href);
+            }
+        });
+    });
+});
+
+// ========================================
+// FAQ — аккордеон: открыт только один
+// ========================================
+document.addEventListener('DOMContentLoaded', function() {
+    const faqItems = document.querySelectorAll('.faq-accordion .faq-item');
+    if (!faqItems.length) return;
+
+    faqItems.forEach(item => {
+        item.addEventListener('toggle', function() {
+            if (this.open) {
+                faqItems.forEach(other => {
+                    if (other !== this && other.open) {
+                        other.open = false;
+                    }
+                });
+            }
+        });
+    });
+});
+
 // Запускаем всё при загрузке страницы
 document.addEventListener('DOMContentLoaded', function() {
     loadCourseRating();
@@ -656,5 +1006,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // Обновляем каждые 5 минут, если страница открыта
     setInterval(loadCourseRating, 5 * 60 * 1000);
 });
+
 
 })();

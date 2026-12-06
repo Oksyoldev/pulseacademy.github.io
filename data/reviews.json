@@ -1,0 +1,62 @@
+{
+  "free": {
+    "reviews": [
+      {
+        "name": "𝑴𝒂𝒓𝒊𝒚𝒂🤍",
+        "review": "ХАХАХАХААХХАХАА",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-10-18T21:37:15.136000"
+      },
+      {
+        "name": "Oksyol",
+        "review": "хароший мне нра",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-10-18T21:22:24.874000"
+      },
+      {
+        "name": "Mansory",
+        "review": "gthiogthgihot",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-04-08T16:16:41.837000"
+      },
+      {
+        "name": "Mansory",
+        "review": "курс норм а вот бы лучше",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-04-08T16:09:09.770000"
+      },
+      {
+        "name": "Mansory",
+        "review": "да мне все понравилось спс",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-04-08T15:56:42.832000"
+      }
+    ],
+    "total": 5
+  },
+  "pro": {
+    "reviews": [
+      {
+        "name": "Mansory",
+        "review": "харош курс",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-04-10T14:34:29.847000"
+      },
+      {
+        "name": "Mansory",
+        "review": "ахвхавхавх хав ахв ахвха вх ах",
+        "rating": null,
+        "photo_url": null,
+        "date": "2026-04-08T16:10:43.557000"
+      }
+    ],
+    "total": 2
+  },
+  "updated_at": "2026-10-18T22:06:43.449202"
+}
